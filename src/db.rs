@@ -213,6 +213,14 @@ impl MiniDb {
             .collect())
     }
 
+    /// Return live key-value pairs whose keys start with `prefix`, in byte order.
+    ///
+    /// An empty prefix scans the entire database.
+    pub fn prefix_scan(&self, prefix: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        let end = prefix_end(prefix);
+        self.scan(Some(prefix), end.as_deref())
+    }
+
     pub fn flush(&self) -> Result<()> {
         let mut guard = self.inner.write().expect("db lock poisoned");
         guard.flush_memtable()
@@ -324,4 +332,27 @@ fn in_bounds(key: &[u8], start: Option<&[u8]>, end: Option<&[u8]>) -> bool {
         }
     }
     true
+}
+
+// Increment the last non-0xff byte and discard the suffix. Empty and all-0xff
+// prefixes have no finite upper bound.
+fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
+    let pos = prefix.iter().rposition(|&byte| byte != u8::MAX)?;
+    let mut end = prefix[..=pos].to_vec();
+    end[pos] += 1;
+    Some(end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prefix_end;
+
+    #[test]
+    fn exclusive_end_for_byte_prefixes() {
+        assert_eq!(prefix_end(b"user:"), Some(b"user;".to_vec()));
+        assert_eq!(prefix_end(b"a\xff\xff"), Some(b"b".to_vec()));
+        assert_eq!(prefix_end(b"\xff\x00"), Some(vec![0xff, 1]));
+        assert_eq!(prefix_end(b"\xff\xff"), None);
+        assert_eq!(prefix_end(b""), None);
+    }
 }
