@@ -1,0 +1,29 @@
+[package]
+name = "rust-mini-db"
+version = "0.1.0"
+edition = "2021"
+description = "Embedded key-value storage engine in Rust: LSM tree, write-ahead log, compaction and benchmarks"
+license = "MIT"
+repository = "https://github.com/getSafiq/rust-mini-db"
+readme = "README.md"
+
+[[bin]]
+name = "minidb"
+path = "src/main.rs"
+
+[[bench]]
+name = "engine_bench"
+harness = false
+
+[dependencies]
+clap = { version = "4", features = ["derive", "env"] }
+crc32fast = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+criterion = "0.5"
+tempfile = "3"
