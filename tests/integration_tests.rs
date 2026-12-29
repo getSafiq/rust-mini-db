@@ -130,3 +130,88 @@ fn write_batch_and_concurrent_access() {
         h.join().unwrap();
     }
 }
+
+#[test]
+fn prefix_scan_merges_updates_and_tombstones() {
+    let dir = tempdir().unwrap();
+    let db = MiniDb::open(dir.path(), DbOptions::default()).unwrap();
+    db.put(b"user", b"before").unwrap();
+    db.put(b"user:1", b"original").unwrap();
+    db.put(b"user:2", b"removed").unwrap();
+    db.put(b"user;", b"after").unwrap();
+    db.flush().unwrap();
+
+    db.put(b"user:1", b"updated").unwrap();
+    db.delete(b"user:2").unwrap();
+    db.put(b"user:", b"exact").unwrap();
+    let expected = vec![
+        (b"user:".to_vec(), b"exact".to_vec()),
+        (b"user:1".to_vec(), b"updated".to_vec()),
+    ];
+
+    assert_eq!(db.prefix_scan(b"user:").unwrap(), expected);
+    db.compact().unwrap();
+    assert_eq!(db.prefix_scan(b"user:").unwrap(), expected);
+    assert_eq!(db.prefix_scan(b"").unwrap(), db.scan(None, None).unwrap());
+    assert!(db.prefix_scan(b"unknown").unwrap().is_empty());
+}
+
+#[test]
+fn cli_prefix_scan_filters_keys_and_rejects_range_bounds() {
+    let dir = tempdir().unwrap();
+    {
+        let db = MiniDb::open(dir.path(), DbOptions::default()).unwrap();
+        db.put("café:1", "one").unwrap();
+        db.put("cafeteria", "two").unwrap();
+        db.put("tea", "three").unwrap();
+    }
+
+    let scan = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_minidb"))
+            .arg("--dir")
+            .arg(dir.path())
+            .arg("scan")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let output = scan(&["--prefix", "café"]);
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        "café:1 = one"
+    );
+
+    for bound in ["--start", "--end"] {
+        let invalid = scan(&["--prefix", "café", bound, "tea"]);
+        assert_eq!(invalid.status.code(), Some(2));
+        let error = String::from_utf8(invalid.stderr).unwrap();
+        assert!(error.contains("--prefix") && error.contains(bound));
+    }
+}
+
+#[test]
+fn binary_prefix_scan_matches_only_the_requested_keys() {
+    let dir = tempdir().unwrap();
+    let db = MiniDb::open(dir.path(), DbOptions::default()).unwrap();
+    let keys: &[&[u8]] = &[b"a", b"a\xff", b"a\xff\0", b"b", b"\xff", b"\xff\xff"];
+    for key in keys {
+        db.put(key, b"value").unwrap();
+    }
+    db.flush().unwrap();
+
+    for prefix in [b"a\xff".as_slice(), b"\xff", b"\xff\xff"] {
+        let matches: Vec<_> = db
+            .prefix_scan(prefix)
+            .unwrap()
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        let expected: Vec<_> = keys
+            .iter()
+            .copied()
+            .filter(|key| key.starts_with(prefix))
+            .collect();
+        assert_eq!(matches, expected);
+    }
+}

@@ -34,12 +34,15 @@ enum Commands {
     Get { key: String },
     /// Delete a key
     Delete { key: String },
-    /// Scan a key range [start, end)
+    /// Scan a key range [start, end) or a prefix
     Scan {
         #[arg(long)]
         start: Option<String>,
         #[arg(long)]
         end: Option<String>,
+        /// Match keys starting with this prefix instead of specifying range bounds
+        #[arg(long, conflicts_with_all = ["start", "end"])]
+        prefix: Option<String>,
     },
     /// Force MemTable flush and SSTable compaction
     Compact,
@@ -100,11 +103,15 @@ fn main() -> ExitCode {
             }
             println!("OK");
         }
-        Commands::Scan { start, end } => {
-            match db.scan(
-                start.as_deref().map(str::as_bytes),
-                end.as_deref().map(str::as_bytes),
-            ) {
+        Commands::Scan { start, end, prefix } => {
+            let result = match prefix {
+                Some(prefix) => db.prefix_scan(prefix.as_bytes()),
+                None => db.scan(
+                    start.as_deref().map(str::as_bytes),
+                    end.as_deref().map(str::as_bytes),
+                ),
+            };
+            match result {
                 Ok(pairs) => {
                     for (k, v) in pairs {
                         println!(

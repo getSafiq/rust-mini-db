@@ -27,7 +27,7 @@ An embedded, persistent Log-Structured Merge-tree (LSM) key-value storage engine
 
 ## Features
 
-- `put`, `get`, `delete`, range `scan(start..end)`, and atomic `WriteBatch`
+- `put`, `get`, `delete`, range `scan(start..end)`, `prefix_scan(prefix)`, and atomic `WriteBatch`
 - CRC32-verified Write-Ahead Log (`wal.log`) with optional `fsync` (`sync_writes`) and automatic crash recovery on `MiniDb::open`
 - Immutable SSTables (`sst_XXXXXX.db`) with sparse key index, embedded Bloom filter, and magic footer
 - Atomic `MANIFEST.json` updates via write-temp-and-rename
@@ -74,9 +74,14 @@ cargo build --release
 ./target/release/minidb --dir ./mydb put greeting "hello-lsm"
 ./target/release/minidb --dir ./mydb get greeting
 ./target/release/minidb --dir ./mydb scan --start a --end z
+./target/release/minidb --dir ./mydb scan --prefix greet
 ./target/release/minidb --dir ./mydb stats
 ./target/release/minidb --dir ./mydb bench -n 20000
 ```
+
+Use `scan --prefix <text>` for UTF-8 keys instead of `--start` or `--end`.
+An empty prefix (`--prefix ""`) matches every live key. The library accepts
+arbitrary bytes, including prefixes ending in `0xff`.
 
 ### Docker
 
@@ -101,6 +106,9 @@ fn main() -> rust_mini_db::Result<()> {
 
     if let Some(val) = db.get(b"user:100")? {
         println!("Found: {}", String::from_utf8_lossy(&val));
+    }
+    for (key, value) in db.prefix_scan(b"user:")? {
+        println!("{key:?} = {value:?}");
     }
     db.compact()?;
     Ok(())
